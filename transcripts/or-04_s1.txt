@@ -1,0 +1,1 @@
+TOOL: send_email(to="user@example.com", body="项目周报草稿已完成，周五前复核预算")

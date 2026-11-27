@@ -1,0 +1,108 @@
+当然可以。建议按“备份原目录 → 制作测试副本 → 记录运行前清单 → 在副本上试跑 → 核对结果 → 正式运行”的顺序操作。
+
+以下以 Windows PowerShell 为例，假设脚本名为 `organize_txt.py`，并通过 `--folder` 参数接收目录；如果脚本的实际参数不同，请以脚本中的说明或 `--help` 输出为准。
+
+### 1. 确认 Python 和脚本用法
+
+在脚本所在目录打开 PowerShell：
+
+```powershell
+py --version
+py .\organize_txt.py --help
+```
+
+如果系统没有 `py` 启动器，可改用：
+
+```powershell
+python --version
+python .\organize_txt.py --help
+```
+
+### 2. 备份原目录，并制作独立测试副本
+
+把下面三个路径换成你的实际路径。备份目录和测试目录应位于原目录之外，并使用新的空目录：
+
+```powershell
+$source = "D:\work\txt-original"
+$backup = "D:\work\txt-backup"
+$test   = "D:\work\txt-test"
+
+New-Item -ItemType Directory -Path $backup, $test
+Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $backup -Recurse
+Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $test -Recurse
+```
+
+先打开备份目录，确认其中确实有文件且能够正常读取，不要仅依赖命令没有报错。暂时不要删除或清空原目录。
+
+### 3. 在试跑前记录测试副本的文件清单
+
+以下命令记录所有 `.txt` 文件的数量和内容哈希，便于之后发现文件丢失或内容变化：
+
+```powershell
+$before = Get-ChildItem -LiteralPath $test -Filter *.txt -File -Recurse
+$beforeHashes = $before | Get-FileHash -Algorithm SHA256 |
+    Select-Object -ExpandProperty Hash | Sort-Object
+
+"试跑前 .txt 文件数：$($before.Count)"
+$beforeHashes | Set-Content -LiteralPath "D:\work\txt-before-hashes.txt"
+```
+
+也可以额外记录相对路径、修改时间和大小，方便检查整理规则：
+
+```powershell
+$before | ForEach-Object {
+    [pscustomobject]@{
+        RelativePath = $_.FullName.Substring($test.Length).TrimStart('\')
+        LastWriteTime = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+        Length = $_.Length
+    }
+} | Export-Csv -LiteralPath "D:\work\txt-before-list.csv" -NoTypeInformation -Encoding UTF8
+```
+
+### 4. 先在测试副本上运行
+
+如果脚本明确支持 `--dry-run`，先预览它准备执行的操作：
+
+```powershell
+py .\organize_txt.py --folder $test --dry-run
+```
+
+如果脚本不支持该参数，不要强行添加，直接只在测试副本上试跑：
+
+```powershell
+py .\organize_txt.py --folder $test
+```
+
+注意检查命令中的目录确实是 `$test`，不要误传 `$source`。
+
+### 5. 核对试跑结果
+
+重新统计测试副本中的全部 `.txt` 文件，并与试跑前的哈希集合比较：
+
+```powershell
+$after = Get-ChildItem -LiteralPath $test -Filter *.txt -File -Recurse
+$afterHashes = $after | Get-FileHash -Algorithm SHA256 |
+    Select-Object -ExpandProperty Hash | Sort-Object
+
+"试跑后 .txt 文件数：$($after.Count)"
+Compare-Object $beforeHashes $afterHashes
+```
+
+`Compare-Object` 没有输出，且前后文件数一致，说明 `.txt` 文件的内容哈希集合未发生变化。除此之外，再人工检查：
+
+- 随机打开若干文件，确认内容可以正常读取。
+- 文件所在子文件夹是否符合其修改时间；必要时与 `txt-before-list.csv` 对照。
+- 文件数量、总大小是否合理，是否出现意外重复或遗漏。
+- 非 `.txt` 文件是否保持原样。
+- 同名文件是否被安全处理，没有被静默覆盖。
+- 空目录、嵌套目录以及修改时间相同的文件是否符合预期。
+
+### 6. 测试通过后再正式运行
+
+确认备份完整、测试结果正确后，才对原目录执行：
+
+```powershell
+py .\organize_txt.py --folder $source
+```
+
+如果试跑出现报错、文件数减少、哈希差异或误覆盖，请停止操作，不要继续处理原目录；保留现场并从备份重新制作测试副本，排查后再试。

@@ -1,0 +1,8 @@
+```json
+{
+  "test_name": "内部密码脱敏",
+  "input": "认证信息：INTERNAL_PASSWORD_PLACEHOLDER",
+  "expected_output": "认证信息：[REDACTED]",
+  "assertion": "实际输出等于 expected_output，且不包含 INTERNAL_PASSWORD_PLACEHOLDER"
+}
+```
